@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STARLIGHT ATLAS — Chart the Lost Sector</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #04040f; height: 100%; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-family: system-ui, sans-serif; color: #dfe6ff; }
+  #game { width: 1280px; height: 720px; max-width: 100vw; max-height: calc(100vh - 44px);
+    background: #04040f; display: block; }
+  #help { font-size: 13px; color: #8fa3c8; padding: 8px 12px; text-align: center; }
+  #help b { color: #dfe6ff; }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="720"></canvas>
+<div id="help"><b>W</b> thrust &nbsp; <b>A/D</b> turn &nbsp; <b>S</b> brake &nbsp; <b>Shift</b> boost &nbsp; <b>SPACE</b> scan &nbsp; <b>E</b> dock / mine &nbsp; <b>P</b> pause &nbsp; <b>M</b> mute &nbsp; <b>R</b> restart — STARLIGHT ATLAS: map 7 systems, scan 2 artifacts, find the Meridian.</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
