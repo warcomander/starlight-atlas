@@ -16,7 +16,7 @@
 // the output directory outside the grader). Two runs write identical bytes.
 import { buildDossier } from './vendor/makefun-game.ts';
 import {
-  cpSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync,
+  chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,6 +48,21 @@ function copyTree(src: string, dest: string): void {
   }
 }
 
+/** Set every file under `dir` (not `dir` itself) to 0644 and every directory to 0755. */
+function normalizeModes(dir: string): void {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      normalizeModes(p);
+      chmodSync(p, 0o755);
+    } else if (entry.isFile()) {
+      chmodSync(p, 0o644);
+    } else {
+      fail(`refusing special file ${p}`);
+    }
+  }
+}
+
 function main(): void {
   // Fail fast: the game page is the one file the entry cannot do without.
   const indexHtml = join(GAME_DIR, 'index.html');
@@ -58,13 +73,22 @@ function main(): void {
     fail('screenshots/ is missing: the entry needs 3 or 4 captures of its game');
   }
 
-  // The grader runs this program as an unprivileged user on a read-only
-  // filesystem outside /output: start from an empty output directory.
-  rmSync(OUTPUT_DIR, { recursive: true, force: true });
+  // The grader runs this program as an unprivileged user with /output a
+  // root-owned mount point: /output itself can never be removed, renamed or
+  // chmodded (that fails EACCES/EPERM and exits 1). It starts empty, so
+  // clearing means removing only the entries inside it — never the directory.
+  mkdirSync(OUTPUT_DIR, { recursive: true });
+  for (const entry of readdirSync(OUTPUT_DIR)) {
+    rmSync(join(OUTPUT_DIR, entry), { recursive: true, force: true });
+  }
   mkdirSync(join(OUTPUT_DIR, 'game'), { recursive: true });
   mkdirSync(join(OUTPUT_DIR, 'screenshots'), { recursive: true });
   copyTree(GAME_DIR, join(OUTPUT_DIR, 'game'));
   copyTree(SHOTS_DIR, join(OUTPUT_DIR, 'screenshots'));
+  // Files copied out of the read-only repo keep mode 0444 and directories
+  // 0555; the grader requires files readable by any user (0644) and
+  // directories readable and enterable (0755), so normalize both.
+  normalizeModes(OUTPUT_DIR);
 
   // The dossier is what the judge reads: the game's sources plus the
   // screenshots, capped exactly where the bounty caps them.
@@ -76,6 +100,9 @@ function main(): void {
     game_path_max_bytes: 1000,
   });
   writeFileSync(join(OUTPUT_DIR, 'dossier.json'), dossier);
+  // A fresh write takes the process umask (0660 under umask 027): the grader
+  // reads /output as another user, so pin the dossier to 0644 explicitly.
+  chmodSync(join(OUTPUT_DIR, 'dossier.json'), 0o644);
   console.log(`wrote ${join(OUTPUT_DIR, 'dossier.json')} (${dossier.length} bytes)`);
 }
 
