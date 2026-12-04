@@ -9,6 +9,9 @@ export const WORLD_H = 2000;
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
 export const CAMERA_ZOOM = 0.55;
+// Screenshot scenes frame closer than live play, so planets, the ship and
+// the HUD all read at contact-sheet size.
+export const SHOT_ZOOM = 0.85;
 
 // --- ship -----------------------------------------------------------------
 export const SHIP = {

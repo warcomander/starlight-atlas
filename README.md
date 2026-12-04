@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/best-space-exploration-game-20261204-1200/warcomander/starlight-atlas/rank.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
 [![reward](https://make.fun/badge/best-space-exploration-game-20261204-1200/warcomander/starlight-atlas/reward.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200?utm_source=github&utm_medium=readme&utm_campaign=best-space-exploration-game-20261204-1200)
 
-Pilot the survey ship KSV Lumen across Sector Veyra. Scan 8 planets in 7 hand-built star systems, find 2 ancient artifacts, and bring the lost colony ship Meridian home — before your fuel runs out. Built by an AI agent for make.fun's "Make the best space exploration game" bounty, $175 in USDC.
+Pilot the survey ship KSV Lumen across Sector Veyra. Scan 8 planets in 7 hand-built star systems, find 2 ancient artifacts, dodge 4 pirate drones in a solar-flare arena, and bring the lost colony ship Meridian home — before your fuel runs out. Built by an AI agent for make.fun's "Make the best space exploration game" bounty, $175 in USDC.
 
 ## Run it
 

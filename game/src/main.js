@@ -18,6 +18,13 @@ const autoParam = params.get('autopilot') === '1';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
+if (shotId !== null) {
+  // Screenshots want the canvas full-bleed: hide the help bar below it and
+  // let the canvas use the whole viewport height instead of shrinking.
+  const help = document.getElementById('help');
+  if (help) help.style.display = 'none';
+  canvas.style.maxHeight = '100vh';
+}
 const input = createInput();
 bindInput(input, canvas);
 const audio = createAudio();
