@@ -1,152 +1,120 @@
-// STARLIGHT ATLAS — synthesized sound.
-// One file, one job: every sound is made with WebAudio, no audio files.
-// Safe to construct headless: with no AudioContext everything is a no-op.
-// All noise is seeded (no Math.random), so the audio path is deterministic.
+// STARLIGHT ATLAS II — synthesized sound, no audio files.
+// One file, one job: every sound the game makes, built from WebAudio
+// oscillators and filtered noise. All seeded noise; M mutes everything.
 'use strict';
 
-import { makeRng } from './random.js';
-
-/** Seeded noise source: one stream, so every boom and hiss replays alike. */
-const noiseRng = makeRng(987654321);
-
-/** Create the sound engine. Call `unlock()` from a user gesture once. */
+/** Fresh audio state; the context is created lazily on first unlock. */
 export function createAudio() {
-  return { ctx: null, muted: false, thrustNodes: null, lastBlip: 0 };
+  return { ctx: null, muted: false, thrust: null, thrustGain: null };
 }
 
-function ensure(engine) {
-  if (engine.ctx) return engine.ctx;
-  try {
+function ctxOf(audio) {
+  if (!audio.ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
-    engine.ctx = new AC();
-    return engine.ctx;
-  } catch {
-    return null;
+    audio.ctx = new AC();
   }
+  if (audio.ctx.state === 'suspended') audio.ctx.resume();
+  return audio.ctx;
 }
 
-/** Resume the context after a user gesture (browsers block audio before it). */
-export function unlockAudio(engine) {
-  const ctx = ensure(engine);
-  if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+/** Unlock audio after a user gesture (browsers block sound before one). */
+export function unlockAudio(audio) {
+  ctxOf(audio);
 }
 
-export function setMuted(engine, muted) {
-  engine.muted = muted;
-  if (muted) stopThrust(engine);
+/** Mute or unmute everything. */
+export function setMuted(audio, muted) {
+  audio.muted = muted;
+  if (audio.thrustGain) audio.thrustGain.gain.value = 0;
 }
 
-function tone(engine, freq, dur, type, vol, slideTo) {
-  if (engine.muted) return;
-  const ctx = ensure(engine);
+function blip(audio, freq, dur, type = 'sine', vol = 0.12) {
+  if (audio.muted) return;
+  const ctx = ctxOf(audio);
   if (!ctx) return;
-  try {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type || 'sine';
-    osc.frequency.setValueAtTime(freq, ctx.currentTime);
-    if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), ctx.currentTime + dur);
-    gain.gain.setValueAtTime(vol, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + dur + 0.02);
-  } catch { /* audio is decoration, never fatal */ }
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.type = type;
+  o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+  o.connect(g).connect(ctx.destination);
+  o.start();
+  o.stop(ctx.currentTime + dur);
 }
 
-function noise(engine, dur, vol, filterFreq) {
-  if (engine.muted) return;
-  const ctx = ensure(engine);
+// Deterministic noise: a tiny seeded generator, so the audio never draws
+// from the unseeded global random source. The sequence is fixed per run.
+let noiseSeed = 123456789;
+function noiseRand() {
+  noiseSeed |= 0;
+  noiseSeed = (noiseSeed + 0x6D2B79F5) | 0;
+  let t = Math.imul(noiseSeed ^ (noiseSeed >>> 15), 1 | noiseSeed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+function noiseBurst(audio, dur, vol = 0.2, freq = 800) {
+  if (audio.muted) return;
+  const ctx = ctxOf(audio);
   if (!ctx) return;
-  try {
-    const len = Math.floor(ctx.sampleRate * dur);
+  const len = Math.floor(ctx.sampleRate * dur);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = (noiseRand() * 2 - 1) * (1 - i / len);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const f = ctx.createBiquadFilter();
+  f.type = 'lowpass';
+  f.frequency.value = freq;
+  const g = ctx.createGain();
+  g.gain.value = vol;
+  src.connect(f).connect(g).connect(ctx.destination);
+  src.start();
+}
+
+/** Continuous thrust rumble while the engine burns. */
+export function setThrust(audio, on) {
+  if (audio.muted) on = false;
+  const ctx = on ? ctxOf(audio) : audio.ctx;
+  if (!ctx) return;
+  if (on && !audio.thrust) {
+    const len = ctx.sampleRate;
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = (noiseRng() * 2 - 1) * (1 - i / len);
+    for (let i = 0; i < len; i++) data[i] = noiseRand() * 2 - 1;
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = filterFreq || 800;
-    const gain = ctx.createGain();
-    gain.gain.value = vol;
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 320;
+    const g = ctx.createGain();
+    g.gain.value = 0.05;
+    src.connect(f).connect(g).connect(ctx.destination);
     src.start();
-  } catch { /* decoration only */ }
-}
-
-export function playScanBlip(engine) {
-  tone(engine, 880, 0.12, 'sine', 0.12, 1320);
-}
-
-export function playMineClink(engine) {
-  tone(engine, 1240, 0.08, 'triangle', 0.12);
-  setTimeout(() => tone(engine, 1560, 0.08, 'triangle', 0.1), 70);
-}
-
-export function playDock(engine) {
-  tone(engine, 523, 0.15, 'sine', 0.12);
-  setTimeout(() => tone(engine, 784, 0.2, 'sine', 0.12), 120);
-}
-
-export function playFlareAlarm(engine) {
-  tone(engine, 440, 0.25, 'square', 0.06, 660);
-  setTimeout(() => tone(engine, 440, 0.25, 'square', 0.06, 660), 300);
-}
-
-export function playExplosion(engine) {
-  noise(engine, 0.5, 0.25, 500);
-  tone(engine, 120, 0.4, 'sawtooth', 0.12, 40);
-}
-
-export function playWin(engine) {
-  const notes = [523, 659, 784, 1047];
-  notes.forEach((f, i) => setTimeout(() => tone(engine, f, 0.35, 'triangle', 0.14), i * 160));
-}
-
-export function playLose(engine) {
-  const notes = [392, 330, 262, 196];
-  notes.forEach((f, i) => setTimeout(() => tone(engine, f, 0.4, 'sawtooth', 0.08), i * 200));
-}
-
-/** Looping filtered noise while thrusting; call every frame with `on`. */
-export function setThrust(engine, on) {
-  if (engine.muted) on = false;
-  if (on && !engine.thrustNodes) {
-    const ctx = ensure(engine);
-    if (!ctx) return;
-    try {
-      const len = ctx.sampleRate;
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) data[i] = noiseRng() * 2 - 1;
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.loop = true;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 420;
-      const gain = ctx.createGain();
-      gain.gain.value = 0.05;
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(ctx.destination);
-      src.start();
-      engine.thrustNodes = { src, gain };
-    } catch { /* decoration only */ }
-  } else if (!on && engine.thrustNodes) {
-    stopThrust(engine);
+    audio.thrust = src;
+    audio.thrustGain = g;
+  } else if (!on && audio.thrust) {
+    try { audio.thrust.stop(); } catch { /* already stopped */ }
+    audio.thrust = null;
+    audio.thrustGain = null;
   }
 }
 
-function stopThrust(engine) {
-  if (!engine.thrustNodes) return;
-  try {
-    engine.thrustNodes.src.stop();
-  } catch { /* already stopped */ }
-  engine.thrustNodes = null;
+export function playScanBlip(audio) { blip(audio, 880, 0.12, 'sine', 0.1); }
+export function playMineClink(audio) { blip(audio, 1320, 0.08, 'square', 0.07); }
+export function playDock(audio) { blip(audio, 523, 0.15, 'sine', 0.12); setTimeout(() => blip(audio, 784, 0.2, 'sine', 0.12), 120); }
+export function playFlareAlarm(audio) { blip(audio, 440, 0.25, 'sawtooth', 0.08); setTimeout(() => blip(audio, 440, 0.25, 'sawtooth', 0.08), 300); }
+export function playExplosion(audio) { noiseBurst(audio, 0.5, 0.25, 500); }
+export function playLaser(audio) { blip(audio, 1560, 0.07, 'square', 0.05); }
+export function playWin(audio) {
+  blip(audio, 523, 0.2, 'sine', 0.12);
+  setTimeout(() => blip(audio, 659, 0.2, 'sine', 0.12), 150);
+  setTimeout(() => blip(audio, 784, 0.35, 'sine', 0.12), 300);
+}
+export function playLose(audio) {
+  blip(audio, 330, 0.3, 'sawtooth', 0.1);
+  setTimeout(() => blip(audio, 220, 0.5, 'sawtooth', 0.1), 250);
 }

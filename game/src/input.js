@@ -1,88 +1,69 @@
-// STARLIGHT ATLAS — keyboard and mouse input.
-// One file, one job: turn raw browser events into a plain input state the
-// world and the renderer read. No game logic lives here.
+// STARLIGHT ATLAS II — keyboard and mouse input.
+// One file, one job: turn DOM events into a plain input state the game
+// loop reads once per frame. No game logic lives here.
 'use strict';
 
-/** Fresh input state: keys held, keys just pressed, mouse position/click. */
+/** Fresh input state: held keys, pressed-this-frame keys, mouse. */
 export function createInput() {
   return {
-    keys: new Set(), // codes currently held down
-    pressed: new Set(), // codes pressed since the last consume
+    down: new Set(),
+    pressed: new Set(),
     mouseX: 0,
     mouseY: 0,
-    mouseClicked: false, // a click since the last consume
     mouseDown: false,
+    mousePressed: false,
   };
 }
 
-/** Wire a canvas element's events into `input`. Returns an unbind function. */
+/** Attach listeners to the window and the canvas. */
 export function bindInput(input, canvas) {
-  const onKeyDown = (e) => {
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
-      e.preventDefault();
-    }
+  window.addEventListener('keydown', (e) => {
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     if (!e.repeat) input.pressed.add(e.code);
-    input.keys.add(e.code);
-  };
-  const onKeyUp = (e) => input.keys.delete(e.code);
-  const onBlur = () => {
-    input.keys.clear();
+    input.down.add(e.code);
+  });
+  window.addEventListener('keyup', (e) => input.down.delete(e.code));
+  window.addEventListener('blur', () => {
+    input.down.clear();
     input.mouseDown = false;
-  };
-  const onMouseMove = (e) => {
+  });
+  canvas.addEventListener('mousemove', (e) => {
     const r = canvas.getBoundingClientRect();
-    input.mouseX = ((e.clientX - r.left) / r.width) * canvas.width;
-    input.mouseY = ((e.clientY - r.top) / r.height) * canvas.height;
-  };
-  const onMouseDown = (e) => {
-    onMouseMove(e);
+    input.mouseX = ((e.clientX - r.left) / r.width) * 1280;
+    input.mouseY = ((e.clientY - r.top) / r.height) * 720;
+  });
+  canvas.addEventListener('mousedown', (e) => {
     input.mouseDown = true;
-    input.mouseClicked = true;
-  };
-  const onMouseUp = () => {
-    input.mouseDown = false;
-  };
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('blur', onBlur);
-  canvas.addEventListener('mousemove', onMouseMove);
-  canvas.addEventListener('mousedown', onMouseDown);
-  window.addEventListener('mouseup', onMouseUp);
-  return () => {
-    window.removeEventListener('keydown', onKeyDown);
-    window.removeEventListener('keyup', onKeyUp);
-    window.removeEventListener('blur', onBlur);
-    canvas.removeEventListener('mousemove', onMouseMove);
-    canvas.removeEventListener('mousedown', onMouseDown);
-    window.removeEventListener('mouseup', onMouseUp);
-  };
+    input.mousePressed = true;
+    const r = canvas.getBoundingClientRect();
+    input.mouseX = ((e.clientX - r.left) / r.width) * 1280;
+    input.mouseY = ((e.clientY - r.top) / r.height) * 720;
+  });
+  window.addEventListener('mouseup', () => { input.mouseDown = false; });
 }
 
-/** True while a key (or any of the given codes) is held. */
+/** Is any of these codes held down right now? */
 export function keyDown(input, ...codes) {
-  return codes.some((c) => input.keys.has(c));
+  return codes.some((c) => input.down.has(c));
 }
 
-/** True if a key was pressed since the last consume; consumes it. */
+/** Was any of these codes pressed since the last frame? */
 export function keyPressed(input, ...codes) {
-  for (const c of codes) {
-    if (input.pressed.has(c)) {
-      input.pressed.delete(c);
-      return true;
-    }
-  }
-  return false;
+  return codes.some((c) => input.pressed.has(c));
 }
 
-/** True if the mouse was clicked since the last consume; consumes it. */
+/** Was the mouse clicked since the last frame? */
 export function mouseClicked(input) {
-  if (!input.mouseClicked) return false;
-  input.mouseClicked = false;
-  return true;
+  return input.mousePressed;
 }
 
-/** Clear all edge-triggered state (call once per frame after reading). */
+/** Was the mouse button held since the last frame? */
+export function mouseHeld(input) {
+  return input.mouseDown;
+}
+
+/** Clear the pressed-this-frame sets; call once per frame, after stepping. */
 export function endFrameInput(input) {
   input.pressed.clear();
-  input.mouseClicked = false;
+  input.mousePressed = false;
 }

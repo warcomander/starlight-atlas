@@ -1,41 +1,44 @@
-// STARLIGHT ATLAS — tiny static server for local playtests.
-// Serves the repository root on http://localhost:8321 (or $PORT). No
-// dependencies, no network beyond localhost. Not part of the entry.
+// STARLIGHT ATLAS II — tiny static file server for local playtests.
+// Serves this repo directory on $PORT (default 8321). Only used by the
+// screenshot tool and by a human playtester; never part of the entry.
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
+import { readFileSync, existsSync, statSync } from 'node:fs';
+import { join, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = fileURLToPath(new URL('.', import.meta.url));
+const ROOT = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 8321);
 const TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.json': 'application/json',
   '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
   '.png': 'image/png',
+  '.css': 'text/css',
 };
 
-const server = createServer(async (req, res) => {
+createServer((req, res) => {
   try {
-    const url = new URL(req.url ?? '/', 'http://localhost');
-    let path = normalize(join(ROOT, decodeURIComponent(url.pathname)));
-    if (!path.startsWith(ROOT)) {
+    const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+    let file = resolve(join(ROOT, urlPath === '/' ? 'game/index.html' : urlPath));
+    if (!file.startsWith(ROOT)) {
       res.writeHead(403);
       res.end('forbidden');
       return;
     }
-    if (path.endsWith('/')) path = join(path, 'index.html');
-    const body = await readFile(path);
-    res.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream' });
-    res.end(body);
-  } catch {
-    res.writeHead(404);
-    res.end('not found');
+    if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+    if (!existsSync(file) || !statSync(file).isFile()) {
+      res.writeHead(404);
+      res.end('not found');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' });
+    res.end(readFileSync(file));
+  } catch (err) {
+    res.writeHead(500);
+    res.end(String(err));
   }
+}).listen(PORT, () => {
+  console.log(`serving ${ROOT} on http://localhost:${PORT}/`);
 });
-
-server.listen(PORT, () => console.log(`serving ${ROOT} on http://localhost:${PORT}/`));

@@ -1,13 +1,13 @@
-// STARLIGHT ATLAS — browser entry point.
+// STARLIGHT ATLAS II — browser entry point.
 // One file, one job: own the frame loop, the screens (title / play / win /
 // lose), and the mapping from keyboard+mouse to world controls. The world
-// itself lives in world.js and stays DOM-free; this file only drives it.
+// itself lives in sim.js and stays DOM-free; this file only drives it.
 'use strict';
 
-import { createWorld, stepWorld, autopilotControls, DT, dockSellOre, dockRefuel, dockBuyUpgrade, undock } from './world.js';
+import { createWorld, stepWorld, autopilotControls, DT, dockSellOre, dockRefuel, dockBuyUpgrade, undock } from './sim.js';
 import { drawGame, dockMenuButtons, titleButtons, winButtons } from './render.js';
-import { createInput, bindInput, keyDown, keyPressed, mouseClicked, endFrameInput } from './input.js';
-import { createAudio, unlockAudio, setMuted, setThrust, playScanBlip, playMineClink, playDock, playFlareAlarm, playExplosion, playWin, playLose } from './audio.js';
+import { createInput, bindInput, keyDown, keyPressed, mouseClicked, mouseHeld, endFrameInput } from './input.js';
+import { createAudio, unlockAudio, setMuted, setThrust, playScanBlip, playMineClink, playDock, playFlareAlarm, playExplosion, playLaser, playWin, playLose } from './audio.js';
 import { sceneWorld } from './shots.js';
 import { ECONOMY, UPGRADES } from './config.js';
 
@@ -37,6 +37,7 @@ let lastFlareState = 'idle';
 let lastDroneCount = 0;
 let prevScan = false;
 let prevMine = false;
+let lastBoltCount = 0;
 
 function newGame() {
   if (shotId !== null) {
@@ -50,6 +51,7 @@ function newGame() {
   paused = false;
   lastFlareState = world.flare.state;
   lastDroneCount = world.drones.filter((d) => d.hull > 0).length;
+  lastBoltCount = world.bolts.length;
   prevScan = false;
   prevMine = false;
 }
@@ -63,6 +65,7 @@ function controlsFromInput() {
     scan: keyDown(input, 'Space'),
     interact: keyPressed(input, 'KeyE'),
     interactHeld: keyDown(input, 'KeyE'),
+    fire: keyDown(input, 'KeyF') || mouseHeld(input),
   };
 }
 
@@ -133,6 +136,7 @@ function stepFrame() {
 
     const wasDocked = !!world.ship.docked;
     const prevPhase = world.phase;
+    const prevBolts = world.bolts.length;
     stepWorld(world, ctrl, DT);
     if (!wasDocked && world.ship.docked) playDock(audio);
     if (world.phase === 'win' && prevPhase !== 'win') {
@@ -148,10 +152,12 @@ function stepFrame() {
     if (world.flare.state === 'warn' && lastFlareState !== 'warn') playFlareAlarm(audio);
     const alive = world.drones.filter((d) => d.hull > 0).length;
     if (alive < lastDroneCount) playExplosion(audio);
+    if (world.bolts.length > prevBolts) playLaser(audio);
     prevScan = !!world.ship.scanTarget;
     prevMine = !!world.ship.mineTarget;
     lastFlareState = world.flare.state;
     lastDroneCount = alive;
+    lastBoltCount = world.bolts.length;
     setThrust(audio, ctrl.thrust && !world.ship.docked);
   } else {
     setThrust(audio, false);

@@ -1,8 +1,8 @@
-// STARLIGHT ATLAS — headless wintest.
+// STARLIGHT ATLAS II — headless wintest.
 // Plays the game with the built-in autopilot on four seeds and proves it can
 // be won. A seed fails when the autopilot loses, or when 360 s pass without a
 // win. Usage: node tools-wintest.mjs [seed ...]  (default: all four seeds)
-import { createWorld, stepWorld, autopilotControls, DT, systemsMappedCount } from './game/src/world.js';
+import { createWorld, stepWorld, autopilotControls, DT, systemsMappedCount } from './game/src/sim.js';
 
 const SEEDS = process.argv.length > 2
   ? process.argv.slice(2).map(Number)
@@ -22,10 +22,10 @@ for (const seed of SEEDS) {
   const ship = world.ship;
   if (world.phase === 'win') {
     const s = world.winStats;
-    console.log(`seed ${seed}: WIN ${secs}s planets ${s.planets}/8 systems ${s.systems}/7 credits ${s.credits} hull ${s.hull} score ${s.score}`);
+    console.log(`seed ${seed}: WIN ${secs}s planets ${s.planets}/12 systems ${s.systems}/9 credits ${s.credits} hull ${s.hull} score ${s.score}`);
   } else {
     failures += 1;
-    console.log(`seed ${seed}: FAIL after ${secs}s phase=${world.phase} reason="${world.loseReason}" atlas ${systemsMappedCount(world)}/7 planets ${world.stats.planetsScanned}/8 fuel ${ship.fuel.toFixed(0)} hull ${ship.hull.toFixed(0)} credits ${Math.floor(ship.credits)} ore ${ship.ore}`);
+    console.log(`seed ${seed}: FAIL after ${secs}s phase=${world.phase} reason="${world.loseReason}" atlas ${systemsMappedCount(world)}/9 planets ${world.stats.planetsScanned}/12 fuel ${ship.fuel.toFixed(0)} hull ${ship.hull.toFixed(0)} credits ${Math.floor(ship.credits)} ore ${ship.ore}`);
   }
 }
 console.log(`wintest: ${SEEDS.length - failures}/${SEEDS.length} seeds won`);

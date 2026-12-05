@@ -1,4 +1,4 @@
-// STARLIGHT ATLAS — screenshot tool.
+// STARLIGHT ATLAS II — screenshot tool.
 // Renders the four ?shot= scenes in headless Chromium (raw CDP over the
 // built-in WebSocket, no npm dependencies) and writes JPEGs to screenshots/.
 // Fails when the page logs an error or throws. Usage: node tools-shots.mjs
@@ -44,7 +44,7 @@ async function main() {
   const chrome = launch(CHROME, [
     '--headless=new', '--no-sandbox', '--disable-gpu',
     `--remote-debugging-port=${CDP_PORT}`,
-    '--user-data-dir=/tmp/starlight-chrome-profile',
+    '--user-data-dir=/tmp/starlight2-chrome-profile',
     '--window-size=1280,720', 'about:blank',
   ], 'chrome');
   await waitFor(`http://localhost:${CDP_PORT}/json/version`);

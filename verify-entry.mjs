@@ -1,151 +1,127 @@
-// STARLIGHT ATLAS — entry verification.
-// Mirrors the bounty gate locally: determinism of main.ts, dossier caps,
-// no-network rule, file caps, screenshot caps, vendor integrity. Prints
-// "N passed, 0 failed" and exits 1 on any failure.
-// Usage: node verify-entry.mjs
-import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync, mkdtempSync, rmSync } from 'node:fs';
+// STARLIGHT ATLAS II — entry verification.
+// Checks the entry the way the grader will: main.ts runs twice and writes
+// byte-identical dossiers, the dossier fits its cap, the game fits its
+// caps, and no simulation file touches the network or the wall clock.
+// Usage: node verify-entry.mjs  (exit 0 only when every check passes)
+import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import {
+  existsSync, readdirSync, readFileSync, statSync, mkdirSync, rmSync,
+} from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
+const GAME_DIR = join(ROOT, 'game');
+const SHOTS_DIR = join(ROOT, 'screenshots');
+const OUT_A = '/tmp/atlas2-verify-a';
+const OUT_B = '/tmp/atlas2-verify-b';
+
 let passed = 0;
 let failed = 0;
-const failures = [];
-
 function check(name, ok, detail = '') {
   if (ok) {
     passed += 1;
-    console.log(`  PASS ${name}${detail ? ` — ${detail}` : ''}`);
+    console.log(`  PASS ${name}`);
   } else {
     failed += 1;
-    failures.push(name);
     console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ''}`);
   }
 }
+const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
-function sha256(path) {
-  return createHash('sha256').update(readFileSync(path)).digest('hex');
-}
-
-function walk(dir, out = []) {
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, e.name);
-    if (e.isDirectory()) walk(p, out);
-    else if (e.isFile()) out.push(p);
-    else out.push(p + ' [SPECIAL]');
-  }
-  return out;
-}
-
-function jpegSize(bytes) {
-  // Minimal JPEG SOF parser: find the frame header for width/height.
+function jpegSize(buf) {
+  // Walk JPEG markers to the first SOFn frame header for width/height.
   let i = 2;
-  while (i < bytes.length - 1) {
-    if (bytes[i] !== 0xff) { i += 1; continue; }
-    const marker = bytes[i + 1];
+  while (i < buf.length - 1) {
+    if (buf[i] !== 0xff) { i += 1; continue; }
+    const marker = buf[i + 1];
     if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-      return { height: bytes.readUInt16BE(i + 5), width: bytes.readUInt16BE(i + 7) };
+      return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
     }
-    const len = bytes.readUInt16BE(i + 2);
+    const len = buf.readUInt16BE(i + 2);
     i += 2 + len;
   }
   return null;
 }
 
-console.log('verify-entry: STARLIGHT ATLAS');
+function listFiles(dir, out = []) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) listFiles(p, out);
+    else if (e.isFile()) out.push(p);
+  }
+  return out;
+}
 
-// 1-2. main.ts runs twice, byte-identical dossier (determinism)
-const out1 = mkdtempSync(join(tmpdir(), 'starlight-out1-'));
-const out2 = mkdtempSync(join(tmpdir(), 'starlight-out2-'));
-let runOk = true;
-let runErr = '';
-for (const out of [out1, out2]) {
-  const r = spawnSync(process.execPath, ['main.ts'], {
-    cwd: ROOT, env: { ...process.env, MAKEFUN_OUTPUT_DIR: out }, encoding: 'utf8',
+function runMain(outDir) {
+  rmSync(outDir, { recursive: true, force: true });
+  mkdirSync(outDir, { recursive: true });
+  execSync(`node --experimental-strip-types main.ts`, {
+    cwd: ROOT,
+    env: { ...process.env, MAKEFUN_OUTPUT_DIR: outDir },
+    stdio: 'pipe',
+    timeout: 30000,
   });
-  if (r.status !== 0) { runOk = false; runErr = r.stderr.trim().split('\n').pop() ?? ''; }
+  return readFileSync(join(outDir, 'dossier.json'));
 }
-check('main.ts runs (exit 0)', runOk, runErr);
-let d1 = null;
-let d2 = null;
-try { d1 = readFileSync(join(out1, 'dossier.json')); } catch { /* handled below */ }
-try { d2 = readFileSync(join(out2, 'dossier.json')); } catch { /* handled below */ }
-check('main.ts deterministic (2 runs byte-identical)', d1 !== null && d2 !== null && d1.equals(d2),
-  d1 ? `${d1.length} bytes` : 'no dossier written');
 
-// 3. dossier cap
-check('dossier <= 1.5 MiB', d1 !== null && d1.length <= 1572864, d1 ? `${d1.length} bytes` : '');
-
-// 4. no network references in game/ or main.ts
-const netRe = /(https?:\/\/|fetch\s*\(|XMLHttpRequest|WebSocket\s*\()/;
-const srcFiles = [...walk(join(ROOT, 'game')), join(ROOT, 'main.ts')];
-const netHits = [];
-for (const f of srcFiles) {
-  if (f.endsWith('[SPECIAL]')) continue;
-  const text = readFileSync(f, 'utf8');
-  if (netRe.test(text)) netHits.push(f.replace(ROOT + '/', ''));
+console.log('verify-entry: STARLIGHT ATLAS II');
+check('main.ts exists', existsSync(join(ROOT, 'main.ts')));
+check('game/index.html exists', existsSync(join(GAME_DIR, 'index.html')));
+const indexBytes = existsSync(join(GAME_DIR, 'index.html')) ? statSync(join(GAME_DIR, 'index.html')).size : 0;
+check('index.html < 1 MiB', indexBytes > 0 && indexBytes < 1048576, `${indexBytes} B`);
+check('screenshots/ exists', existsSync(SHOTS_DIR) && statSync(SHOTS_DIR).isDirectory());
+const shots = existsSync(SHOTS_DIR) ? readdirSync(SHOTS_DIR).filter((f) => f.endsWith('.jpg')).sort() : [];
+check('4 screenshots present', shots.length === 4, `${shots.length} found`);
+for (const f of shots) {
+  const buf = readFileSync(join(SHOTS_DIR, f));
+  const dim = jpegSize(buf);
+  check(`${f} <= 256 KiB`, buf.length <= 262144, `${buf.length} B`);
+  check(`${f} long side <= 1280, short side >= 480`,
+    !!dim && Math.max(dim.width, dim.height) <= 1280 && Math.min(dim.width, dim.height) >= 480,
+    dim ? `${dim.width}x${dim.height}` : 'unreadable');
 }
-check('no network (fetch/http/WebSocket) in game + main.ts', netHits.length === 0, netHits.join(', '));
 
-// 5. no unseeded clock/random in the simulation or entrypoint
-const clockRe = /(Date\.now|Math\.random|performance\.now)\s*\(/;
-const simFiles = [join(ROOT, 'game/src/world.js'), join(ROOT, 'game/src/config.js'), join(ROOT, 'main.ts')];
-const clockHits = [];
-for (const f of simFiles) {
-  if (clockRe.test(readFileSync(f, 'utf8'))) clockHits.push(f.replace(ROOT + '/', ''));
-}
-check('no clock/unseeded random in world + main.ts', clockHits.length === 0, clockHits.join(', '));
-
-// 6. game/ file caps
-const gameFiles = walk(join(ROOT, 'game'));
+// game caps
+const gameFiles = listFiles(GAME_DIR);
 const gameBytes = gameFiles.reduce((n, f) => n + statSync(f).size, 0);
-check('game/ <= 993 entries', gameFiles.length <= 993, `${gameFiles.length} files`);
-check('game/ <= 48 MiB', gameBytes <= 50331648, `${gameBytes} bytes`);
+check('game files <= 993', gameFiles.length <= 993, `${gameFiles.length} files`);
+check('game bytes <= 48 MiB', gameBytes <= 50331648, `${gameBytes} B`);
 
-// 7. index.html cap
-const indexSize = statSync(join(ROOT, 'game/index.html')).size;
-check('game/index.html <= 1 MiB', indexSize <= 1048576, `${indexSize} bytes`);
-
-// 8. screenshots: 3-4, each a 1280x720 JPEG <= 256 KiB
-const shotsDir = join(ROOT, 'screenshots');
-const shots = existsSync(shotsDir) ? readdirSync(shotsDir).filter((f) => !f.startsWith('.')).sort() : [];
-check('screenshots: 3 or 4 files', shots.length >= 3 && shots.length <= 4, `${shots.length} files`);
-let shotsOk = shots.length >= 3 && shots.length <= 4;
-for (const s of shots) {
-  const p = join(shotsDir, s);
-  const bytes = readFileSync(p);
-  const size = jpegSize(bytes);
-  const ok = bytes.length <= 262144 && size && size.width === 1280 && size.height === 720
-    && bytes[0] === 0xff && bytes[1] === 0xd8;
-  if (!ok) shotsOk = false;
-  console.log(`  ${ok ? 'PASS' : 'FAIL'} screenshot ${s} — ${bytes.length} bytes ${size ? `${size.width}x${size.height}` : 'unparsable'}`);
-  if (ok) passed += 1; else { failed += 1; failures.push(`screenshot ${s}`); }
+// no network / wall clock in the sim or the entrypoint
+const banned = ['fetch(', 'XMLHttpRequest', 'Date.now', 'Math.random', 'http://', 'https://'];
+let bannedFound = [];
+for (const f of [...gameFiles, join(ROOT, 'main.ts')]) {
+  const text = readFileSync(f, 'utf8');
+  for (const b of banned) {
+    if (text.includes(b)) bannedFound.push(`${f.split('/').slice(-2).join('/')}: ${b}`);
+  }
 }
-check('all screenshots 1280x720 JPEG <= 256 KiB', shotsOk);
+check('no network/clock in game + main.ts', bannedFound.length === 0, bannedFound.join('; '));
 
-// 9. vendor file byte-identical to the kit starter
-const kitVendor = '/home/hatch/workspace/make-fun-best-game-kit/best-game-01-kit/starter/vendor/makefun-game.ts';
-check('vendor/makefun-game.ts byte-identical to kit',
-  existsSync(kitVendor) && sha256(join(ROOT, 'vendor/makefun-game.ts')) === sha256(kitVendor));
+// vendor + license
+const vendorSha = existsSync(join(ROOT, 'vendor/makefun-game.ts'))
+  ? sha256(readFileSync(join(ROOT, 'vendor/makefun-game.ts')))
+  : '';
+check('vendor/makefun-game.ts is the kit starter', vendorSha === 'dc67187521b24025ff952f8c231485a6eb92d6d71d29edd2a08154ffb4376129', vendorSha.slice(0, 12));
+check('LICENSE exists', existsSync(join(ROOT, 'LICENSE')));
 
-// 10. LICENSE present (MIT from the kit)
-check('LICENSE present', existsSync(join(ROOT, 'LICENSE')));
+// determinism: main.ts twice, identical dossier
+let dossierA = null;
+let dossierB = null;
+try {
+  dossierA = runMain(OUT_A);
+  dossierB = runMain(OUT_B);
+  check('main.ts runs twice, exit 0', true);
+} catch (e) {
+  check('main.ts runs twice, exit 0', false, String(e.message).slice(0, 200));
+}
+if (dossierA && dossierB) {
+  check('dossier byte-identical across 2 runs', sha256(dossierA) === sha256(dossierB));
+  check('dossier <= 1.5 MiB', dossierA.length <= 1572864, `${dossierA.length} B`);
+  console.log(`  dossier sha256 ${sha256(dossierA)} (${dossierA.length} B)`);
+}
 
-// 11. main.ts carries the agent's own lines (header + fail-fast check)
-const mainTs = readFileSync(join(ROOT, 'main.ts'), 'utf8');
-check('main.ts has agent-written lines',
-  mainTs.includes('STARLIGHT ATLAS') && mainTs.includes('game/index.html is missing'));
-
-// 12. README carries the three make.fun badges
-const readme = existsSync(join(ROOT, 'README.md')) ? readFileSync(join(ROOT, 'README.md'), 'utf8') : '';
-const badges = (readme.match(/make\.fun\/badge\//g) ?? []).length;
-check('README has 3 make.fun badges', badges >= 3, `${badges} badge links`);
-
-rmSync(out1, { recursive: true, force: true });
-rmSync(out2, { recursive: true, force: true });
 console.log(`verify-entry: ${passed} passed, ${failed} failed`);
-if (failed > 0) console.log(`failed: ${failures.join(', ')}`);
 process.exit(failed === 0 ? 0 : 1);

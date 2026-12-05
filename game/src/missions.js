@@ -1,49 +1,49 @@
-// STARLIGHT ATLAS — mission events.
-// One file, one job: everything that changes the run's fate — banners,
-// hull damage, losing the ship, charting a planet or an artifact, and
-// winning the sector. The log lines here are written as short human
-// sentences, because the HUD paints the discovery log straight from them.
+// STARLIGHT ATLAS II — banners, damage, and run endings.
+// One file, one job: the small shared verbs the sim uses to talk to the
+// player — show a banner, hurt the ship (shield halves it), chart a
+// discovery, end the run in victory or defeat. No drawing here.
 'use strict';
 
-import { systemOf, chartedCount, hasUpgrade } from './sector.js';
+import { SHIP, WIN } from './config.js';
 import { noteLog } from './util.js';
+import { chartedCount } from './sector.js';
 
-/** Show a banner line for `seconds` more of game time. */
-export function showBanner(world, text, seconds = 4) {
-  world.banner = { text, until: world.time + seconds };
+/** Show a centre-screen banner for `secs` seconds. */
+export function showBanner(world, text, secs) {
+  world.banner = { text, until: world.time + secs };
 }
 
-/** Hull damage (halved by the Aegis Shield); a breach loses the run. */
+/** Damage the ship (halved by Aegis Shield). Ends the run at hull 0. */
 export function hurtShip(world, amount) {
   const ship = world.ship;
-  if (hasUpgrade(world, 'shield')) amount *= 0.5;
-  ship.hull -= amount;
+  if (world.phase !== 'play' || ship.docked) return;
+  const real = ship.upgrades.has('shield') ? amount * 0.5 : amount;
+  ship.hull -= real;
   if (ship.hull <= 0) {
     ship.hull = 0;
-    endRun(world, 'Hull breached — the KSV Lumen is lost.');
+    endRun(world, 'Hull breached — the Lumen is gone.');
   }
 }
 
-/** The run is over, lost. Logs once, never twice. */
+/** The run is over: lost, with a reason. */
 export function endRun(world, reason) {
   if (world.phase !== 'play') return;
   world.phase = 'lose';
   world.loseReason = reason;
-  noteLog(world, `✖ Lost — ${reason}`);
+  noteLog(world, `✖ ${reason}`);
 }
 
-/** The run is won. Scores from planets, credits, hull, and speed. */
+/** The run is over: won. Stats feed the victory screen. */
 export function completeRun(world) {
   if (world.phase !== 'play') return;
-  const ship = world.ship;
-  const time = world.time;
-  const score = Math.max(0, Math.round(
-    12000 + world.stats.planetsScanned * 250 + Math.floor(ship.credits) * 5
-    + Math.floor(ship.hull) * 15 - Math.floor(time) * 5,
-  ));
   world.phase = 'win';
+  const ship = world.ship;
+  const time = Math.floor(world.time);
+  const score = 10000 + world.stats.planetsScanned * 400
+    + Math.floor(ship.credits) * 5 + Math.floor(ship.hull) * 10
+    + world.stats.dronesDestroyed * 150;
   world.winStats = {
-    time: Math.round(time * 10) / 10,
+    time,
     planets: world.stats.planetsScanned,
     systems: chartedCount(world),
     credits: Math.floor(ship.credits),
@@ -53,35 +53,35 @@ export function completeRun(world) {
   noteLog(world, `★ SECTOR CHARTED — score ${score}`);
 }
 
-/** A planet finished scanning: chart it, and maybe complete its system. */
+/** A planet was fully scanned: mark it, log it, count it. */
 export function notePlanetCharted(world, planet) {
   planet.scanned = true;
   world.stats.planetsScanned += 1;
-  showBanner(world, `PLANET CHARTED: ${planet.name}`, 4);
   noteLog(world, `✓ Charted ${planet.name}`);
-  if (world.planets.filter((p) => p.systemId === planet.systemId).every((p) => p.scanned)) {
-    world.stats.systemsMapped = chartedCount(world);
-    const sys = systemOf(planet.systemId);
-    showBanner(world, `SYSTEM CHARTED: ${sys.name} (${world.stats.systemsMapped}/7)`, 5);
-    noteLog(world, `✓ Mapped ${sys.name} (${world.stats.systemsMapped}/7)`);
+  const sys = world.planets.filter((p) => p.systemId === planet.systemId);
+  if (sys.every((p) => p.scanned)) {
+    world.stats.systemsMapped += 1;
+    showBanner(world, `SYSTEM CHARTED: ${planet.systemId.toUpperCase()}`, 3);
+    noteLog(world, `✓ Mapped ${planet.systemId} (${world.stats.systemsMapped}/${WIN.systemsToMap})`);
   }
 }
 
-/** An artifact finished scanning; the second one reveals the Meridian. */
-export function noteArtifactCharted(world, art) {
-  art.scanned = true;
-  showBanner(world, `ARTIFACT FOUND: ${art.name}`, 5);
-  noteLog(world, `◆ Found ${art.name}`);
-  if (world.artifacts.every((a) => a.scanned)) {
+/** An artifact was scanned. Finding all three reveals the Meridian. */
+export function noteArtifactCharted(world, artifact) {
+  artifact.scanned = true;
+  showBanner(world, `ARTIFACT FOUND: ${artifact.name}`, 3);
+  noteLog(world, `◆ Found ${artifact.name}`);
+  if (world.artifacts.every((a) => a.scanned) && world.meridian) {
     world.meridian.revealed = true;
-    showBanner(world, 'MERIDIAN LOCATED — Veyra Prime!', 6);
+    showBanner(world, 'MERIDIAN LOCATED — Veyra Prime!', 4);
     noteLog(world, '★ Meridian located — Veyra Prime');
   }
 }
 
-/** The Meridian wreck itself finished scanning. */
+/** The Meridian wreck was scanned: the sector is charted. */
 export function noteMeridianCharted(world) {
+  if (!world.meridian) return;
   world.meridian.scanned = true;
-  showBanner(world, 'MERIDIAN FOUND!', 5);
+  showBanner(world, 'MERIDIAN FOUND!', 4);
   noteLog(world, '★ Meridian found — the lost ship!');
 }

@@ -1,165 +1,151 @@
-// STARLIGHT ATLAS — full screens.
-// One file, one job: the screens that cover the whole canvas — the title
-// screen, the docked station menu, and the win/lose end screens — plus the
-// button layouts main.js hit-tests against. The end screens stay
-// translucent on purpose: the charted sector behind them is part of the
-// victory.
+// STARLIGHT ATLAS II — full screens: title, dock menu, end screens.
+// One file, one job: everything that covers the game — the title screen
+// with the mission and the controls, the station menu with its working
+// buttons, and the win/lose screens with the run stats. The button lists
+// are exported so main.js can hit-test mouse clicks.
 'use strict';
 
-import { VIEW_W, VIEW_H, ECONOMY, UPGRADES } from './config.js';
+import { VIEW_W, VIEW_H, UPGRADES } from './config.js';
 import { chartedCount } from './sector.js';
-import { roundRect } from './drawutil.js';
-
-// --- button layouts (shared by draw + hit-test) ------------------------------
-export function dockMenuButtons() {
-  const bw = 260;
-  const bx = VIEW_W / 2 - bw / 2;
-  let y = 268;
-  const out = [
-    { id: 'refuel', x: bx, y, w: bw, h: 40 },
-    { id: 'sell', x: bx, y: y + 50, w: bw, h: 40 },
-  ];
-  y += 100;
-  for (const up of UPGRADES) out.push({ id: `buy:${up.id}`, x: bx, y, w: bw, h: 40 }), (y += 50);
-  out.push({ id: 'undock', x: bx, y: y + 6, w: bw, h: 44 });
-  return out;
-}
 
 export function titleButtons() {
-  return [{ id: 'launch', x: VIEW_W / 2 - 160, y: 520, w: 320, h: 56 }];
+  return [{ id: 'launch', x: VIEW_W / 2 - 130, y: 470, w: 260, h: 56 }];
 }
 
 export function winButtons() {
-  return [{ id: 'again', x: VIEW_W / 2 - 140, y: 528, w: 280, h: 52 }];
+  return [{ id: 'again', x: VIEW_W / 2 - 130, y: 520, w: 260, h: 56 }];
 }
 
-// --- screens -------------------------------------------------------------------
-export function paintTitle(ctx, world, ui) {
-  ctx.fillStyle = 'rgba(2,2,12,0.82)';
-  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+/** The dock menu buttons, laid out fresh on every call (same geometry). */
+export function dockMenuButtons() {
+  const x = VIEW_W / 2 - 190;
+  const buttons = [
+    { id: 'refuel', x, y: 268, w: 380, h: 44 },
+    { id: 'sell', x, y: 320, w: 380, h: 44 },
+  ];
+  let y = 372;
+  for (const up of UPGRADES) {
+    buttons.push({ id: `buy:${up.id}`, x, y, w: 380, h: 40 });
+    y += 48;
+  }
+  buttons.push({ id: 'undock', x, y: y + 4, w: 380, h: 48 });
+  return buttons;
+}
+
+function button(ctx, b, label, enabled, accent) {
+  ctx.fillStyle = enabled ? (accent || 'rgba(56,189,248,0.85)') : 'rgba(90,106,138,0.4)';
+  ctx.strokeStyle = enabled ? '#bfe9ff' : '#5a6a7a';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(b.x, b.y, b.w, b.h, 8);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = enabled ? '#04101f' : '#c9d6f2';
+  ctx.font = 'bold 17px system-ui, sans-serif';
   ctx.textAlign = 'center';
+  ctx.fillText(label, b.x + b.w / 2, b.y + b.h / 2 + 6);
+  ctx.textAlign = 'left';
+}
+
+export function paintTitle(ctx, world, ui) {
+  ctx.fillStyle = 'rgba(2,2,12,0.72)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.fillStyle = '#7fd4ff';
-  ctx.font = 'bold 64px system-ui, sans-serif';
-  ctx.fillText('STARLIGHT ATLAS', VIEW_W / 2, 180);
+  ctx.font = 'bold 54px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('STARLIGHT ATLAS II', VIEW_W / 2, 150);
   ctx.fillStyle = '#ffd75e';
-  ctx.font = 'bold 26px system-ui, sans-serif';
-  ctx.fillText('Chart the Lost Sector', VIEW_W / 2, 224);
+  ctx.font = 'bold 24px system-ui, sans-serif';
+  ctx.fillText('Chart the Void Sector', VIEW_W / 2, 190);
   ctx.fillStyle = '#dfe6ff';
   ctx.font = '17px system-ui, sans-serif';
-  ctx.fillText('You are the cartographer of the KSV Lumen. Map all 7 systems of Sector Veyra,', VIEW_W / 2, 292);
-  ctx.fillText('scan both ancient artifacts, and find the lost colony ship Meridian —', VIEW_W / 2, 318);
-  ctx.fillText('before your fuel runs out.', VIEW_W / 2, 344);
-  ctx.fillStyle = '#bcd';
+  const lines = [
+    '9 systems · 12 planets · 4 stations · 5 upgrades · 3 artifacts',
+    '6 pirate drones · laser combat · salvage · solar-flare arena',
+    'Scan every world, find the artifacts, bring the lost ship Meridian home.',
+  ];
+  let y = 240;
+  for (const line of lines) {
+    ctx.fillText(line, VIEW_W / 2, y);
+    y += 28;
+  }
+  ctx.fillStyle = '#8fa3c8';
   ctx.font = '15px system-ui, sans-serif';
-  ctx.fillText('7 systems · 8 planets · 2 artifacts · 4 pirate drones · solar-flare arena', VIEW_W / 2, 392);
-  ctx.fillText('W thrust · A/D turn · S brake · Shift boost · SPACE scan · E dock / mine · P pause · M mute', VIEW_W / 2, 420);
-  ctx.fillText('Fuel is life. Solar flares hurt pirates three times more than you — lure them in.', VIEW_W / 2, 446);
-  ctx.fillText('Ore sells best at Illyra Iceworks (1.25×). Docking repairs your hull for free.', VIEW_W / 2, 472);
+  ctx.fillText('W thrust · A/D turn · S brake · Shift boost · SPACE scan · E dock / mine / salvage · F fire laser', VIEW_W / 2, y + 18);
+  ctx.fillText('Fuel is life. Ore is money — Voss Foundry pays 1.4x. Flares burn pirates 3x faster than you.', VIEW_W / 2, y + 44);
   const b = titleButtons()[0];
   const hover = ui.mouseX >= b.x && ui.mouseX <= b.x + b.w && ui.mouseY >= b.y && ui.mouseY <= b.y + b.h;
-  ctx.fillStyle = hover ? '#38e1ff' : '#0e7490';
-  roundRect(ctx, b.x, b.y, b.w, b.h, 12);
-  ctx.fill();
-  ctx.fillStyle = '#04121a';
-  ctx.font = 'bold 22px system-ui, sans-serif';
-  ctx.fillText('LAUNCH  ▶', VIEW_W / 2, b.y + 36);
-  ctx.fillStyle = '#8fa3c8';
-  ctx.font = '13px system-ui, sans-serif';
-  ctx.fillText('or press ENTER', VIEW_W / 2, b.y + 84);
+  button(ctx, b, '▶  LAUNCH  (Enter)', true, hover ? '#4dd8ff' : undefined);
   ctx.textAlign = 'left';
 }
 
 export function paintDockMenu(ctx, world, ui) {
   const ship = world.ship;
   const st = world.stations.find((s) => s.id === ship.docked);
-  ctx.fillStyle = 'rgba(2,2,12,0.66)';
+  if (!st) return;
+  ctx.fillStyle = 'rgba(2,2,12,0.55)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  ctx.fillStyle = 'rgba(6,10,28,0.96)';
-  roundRect(ctx, VIEW_W / 2 - 220, 130, 440, 470, 14);
+  const x = VIEW_W / 2 - 190;
+  ctx.fillStyle = 'rgba(4,8,24,0.95)';
+  ctx.strokeStyle = '#ffd75e';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(x - 16, 108, 412, 512, 14);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,215,94,0.6)';
-  ctx.lineWidth = 1.5;
   ctx.stroke();
-  ctx.textAlign = 'center';
   ctx.fillStyle = '#ffd75e';
-  ctx.font = 'bold 26px system-ui, sans-serif';
-  ctx.fillText(st ? st.name : 'Station', VIEW_W / 2, 172);
+  ctx.font = 'bold 28px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(st.name, VIEW_W / 2, 152);
   ctx.fillStyle = '#dfe6ff';
-  ctx.font = '15px system-ui, sans-serif';
-  ctx.fillText(`Hull repaired to 100  ·  Ore price ${st ? st.price : 1}×`, VIEW_W / 2, 200);
-  ctx.fillText(`Credits ${Math.floor(ship.credits)} cr  ·  Ore ${ship.ore}  ·  Fuel ${Math.floor(ship.fuel)}/${ship.fuelMax}`, VIEW_W / 2, 224);
-  ctx.fillText(`Atlas ${chartedCount(world)}/7  ·  Artifacts ${world.artifacts.filter((a) => a.scanned).length}/2`, VIEW_W / 2, 246);
-  ctx.textAlign = 'left';
+  ctx.font = '16px system-ui, sans-serif';
+  ctx.fillText(`Hull repaired to 100 · Ore price ${st.price.toFixed(2)}x`, VIEW_W / 2, 182);
+  ctx.fillText(`Credits ${Math.floor(ship.credits)} cr · Ore ${ship.ore} · Fuel ${Math.floor(ship.fuel)}/${ship.fuelMax}`, VIEW_W / 2, 206);
+  ctx.fillText(`Atlas ${chartedCount(world)}/9 · Artifacts ${world.artifacts.filter((a) => a.scanned).length}/3`, VIEW_W / 2, 230);
   const buttons = dockMenuButtons();
-  const labels = {
-    refuel: `Refuel — 10 cr / 25 fuel${ship.fuel >= ship.fuelMax ? ' (FULL)' : ''}`,
-    sell: ship.ore > 0 ? `Sell ore — +${Math.round(ship.ore * (st ? st.price : 1))} cr` : 'Sell ore — hold empty',
+  const hover = (id) => {
+    const b = buttons.find((v) => v.id === id);
+    return b && ui.mouseX >= b.x && ui.mouseX <= b.x + b.w && ui.mouseY >= b.y && ui.mouseY <= b.y + b.h;
   };
-  for (const b of buttons) {
-    const hover = ui.mouseX >= b.x && ui.mouseX <= b.x + b.w && ui.mouseY >= b.y && ui.mouseY <= b.y + b.h;
-    let label = labels[b.id] || '';
-    let disabled = false;
-    if (b.id.startsWith('buy:')) {
-      const up = UPGRADES.find((u) => `buy:${u.id}` === b.id);
-      const owned = world.ship.upgrades.has(up.id);
-      label = owned ? `${up.name} — OWNED` : `${up.name} — ${up.cost} cr`;
-      disabled = owned || ship.credits < up.cost;
-    }
-    if (b.id === 'refuel') disabled = ship.fuel >= ship.fuelMax || ship.credits < ECONOMY.fuelPrice;
-    if (b.id === 'sell') disabled = ship.ore <= 0;
-    if (b.id === 'undock') label = 'Undock  (E)';
-    ctx.fillStyle = disabled ? 'rgba(255,255,255,0.08)' : hover ? '#38e1ff' : 'rgba(56,189,248,0.25)';
-    roundRect(ctx, b.x, b.y, b.w, b.h, 9);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(127,212,255,0.4)';
-    ctx.stroke();
-    ctx.fillStyle = disabled ? '#778' : hover ? '#04121a' : '#e8f0ff';
-    ctx.font = 'bold 15px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(label, b.x + b.w / 2, b.y + 25);
-    ctx.textAlign = 'left';
+  button(ctx, buttons[0], `Refuel — 10 cr / 25 fuel ${ship.fuel >= ship.fuelMax ? '(FULL)' : ''}`, ship.fuel < ship.fuelMax && ship.credits >= 10, hover('refuel') ? '#4dd8ff' : undefined);
+  button(ctx, buttons[1], `Sell ore — +${Math.floor(ship.ore * st.price)} cr`, ship.ore > 0, hover('sell') ? '#4dd8ff' : undefined);
+  for (const up of UPGRADES) {
+    const b = buttons.find((v) => v.id === `buy:${up.id}`);
+    const owned = ship.upgrades.has(up.id);
+    button(ctx, b, owned ? `${up.name} — OWNED` : `${up.name} — ${up.cost} cr`, !owned && ship.credits >= up.cost, hover(`buy:${up.id}`) ? '#4dd8ff' : undefined);
   }
+  const undock = buttons[buttons.length - 1];
+  button(ctx, undock, 'Undock  (E)', true, hover('undock') ? '#ffd75e' : '#ffd75e');
+  ctx.fillStyle = '#8fa3c8';
+  ctx.font = '14px system-ui, sans-serif';
+  ctx.fillText('E — Undock', VIEW_W / 2, 640);
+  ctx.textAlign = 'left';
 }
 
 export function paintEndScreen(ctx, world, ui, won) {
-  ctx.fillStyle = won ? 'rgba(4,20,10,0.55)' : 'rgba(24,4,4,0.6)';
+  ctx.fillStyle = won ? 'rgba(2,20,10,0.62)' : 'rgba(24,2,2,0.62)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.textAlign = 'center';
-  if (won) {
+  ctx.fillStyle = won ? '#7dffa8' : '#ff8a80';
+  ctx.font = 'bold 52px system-ui, sans-serif';
+  ctx.fillText(won ? 'SECTOR CHARTED' : 'MISSION LOST', VIEW_W / 2, 210);
+  ctx.fillStyle = '#ffd75e';
+  ctx.font = 'bold 24px system-ui, sans-serif';
+  ctx.fillText(won ? 'Meridian found — the Lost Sector is mapped!' : world.loseReason || '', VIEW_W / 2, 252);
+  if (won && world.winStats) {
     const s = world.winStats;
-    ctx.fillStyle = '#7dffa8';
-    ctx.font = 'bold 56px system-ui, sans-serif';
-    ctx.fillText('SECTOR CHARTED', VIEW_W / 2, 190);
-    ctx.fillStyle = '#ffd75e';
-    ctx.font = 'bold 28px system-ui, sans-serif';
-    ctx.fillText('Meridian found — the Lost Sector is mapped!', VIEW_W / 2, 236);
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 22px system-ui, sans-serif';
-    ctx.fillText(`Time ${s.time}s   ·   Planets ${s.planets}/8   ·   Systems ${s.systems}/7`, VIEW_W / 2, 302);
-    ctx.fillText(`Credits ${s.credits} cr   ·   Hull ${s.hull}   ·   Score ${s.score}`, VIEW_W / 2, 338);
-    ctx.fillStyle = '#7fffd4';
+    ctx.fillText(`Time ${s.time}s  ·  Planets ${s.planets}/12  ·  Systems ${s.systems}/9  ·  Credits ${s.credits} cr  ·  Hull ${s.hull}  ·  Score ${s.score}`, VIEW_W / 2, 306);
+    ctx.fillStyle = '#7fd4ff';
     ctx.font = '17px system-ui, sans-serif';
-    ctx.fillText(`Artifacts 2/2   ·   Drones down ${world.stats.dronesDestroyed}   ·   Ore mined ${world.stats.asteroidsMined}`, VIEW_W / 2, 376);
-  } else {
-    ctx.fillStyle = '#ff6b5e';
-    ctx.font = 'bold 52px system-ui, sans-serif';
-    ctx.fillText('MISSION LOST', VIEW_W / 2, 190);
-    ctx.fillStyle = '#fff';
-    ctx.font = '20px system-ui, sans-serif';
-    ctx.fillText(world.loseReason, VIEW_W / 2, 240);
-    ctx.fillStyle = '#bcd';
-    ctx.fillText(`Atlas ${chartedCount(world)}/7  ·  Planets ${world.stats.planetsScanned}/8  ·  Time ${Math.floor(world.time)}s`, VIEW_W / 2, 300);
+    ctx.fillText(`Artifacts 3/3  ·  Drones down ${world.stats.dronesDestroyed}  ·  Ore mined ${world.stats.asteroidsMined}  ·  Salvaged ${world.stats.salvaged}`, VIEW_W / 2, 338);
   }
   ctx.fillStyle = '#bcd';
   ctx.font = '16px system-ui, sans-serif';
-  ctx.fillText('STARLIGHT ATLAS — Chart the Lost Sector', VIEW_W / 2, 470);
+  ctx.fillText('STARLIGHT ATLAS II — Chart the Void Sector', VIEW_W / 2, 380);
   const b = winButtons()[0];
   const hover = ui.mouseX >= b.x && ui.mouseX <= b.x + b.w && ui.mouseY >= b.y && ui.mouseY <= b.y + b.h;
-  ctx.fillStyle = hover ? '#38e1ff' : '#0e7490';
-  roundRect(ctx, b.x, b.y, b.w, b.h, 12);
-  ctx.fill();
-  ctx.fillStyle = '#04121a';
-  ctx.font = 'bold 20px system-ui, sans-serif';
-  ctx.fillText('PLAY AGAIN  (R)', VIEW_W / 2, b.y + 33);
+  button(ctx, b, 'PLAY AGAIN  (R)', true, hover ? '#4dd8ff' : undefined);
   ctx.textAlign = 'left';
 }

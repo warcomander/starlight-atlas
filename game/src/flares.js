@@ -1,41 +1,48 @@
-// STARLIGHT ATLAS — solar flares.
-// One file, one job: the flare clock. Every ~45 s a random system gets a
-// 3 s warning, then burns for 6 s. Ships inside the burn take a little
-// damage; drones take three times as much — the arena rewards pilots who
-// lure pirates into the fire.
+// STARLIGHT ATLAS II — solar flares, the living arena.
+// One file, one job: run the flare clock. Every ~45 s a random system is
+// warned for 3 s, then burns for 6 s. Ships inside take damage; pirate
+// drones inside take triple — luring one in is the smartest way to clear
+// the sky. Deterministic: the system is picked from the world RNG.
 'use strict';
 
 import { FLARE, SYSTEMS } from './config.js';
-import { systemOf } from './sector.js';
-import { showBanner } from './missions.js';
 import { noteLog } from './util.js';
 
 /**
- * Advance the flare clock by one step. Returns the burning system while the
- * flare is active, otherwise null. The two generator draws (which system,
- * how long until the next one) happen in the same places as before, so
- * replays stay bit-identical.
+ * Advance the flare by `dt`. Returns the burning system (or null) so the
+ * sim and the drones can apply damage this step.
  */
 export function advanceFlare(world, dt) {
   const fl = world.flare;
-  const rng = world.rng;
+  if (fl.state === 'idle') {
+    fl.nextIn -= dt;
+    if (fl.nextIn <= 0) {
+      const pick = SYSTEMS[Math.floor(world.rng() * SYSTEMS.length)];
+      fl.state = 'warn';
+      fl.systemId = pick.id;
+      fl.timer = FLARE.warnTime;
+      fl.nextIn = FLARE.every;
+      noteLog(world, `⚠ Flare warning — ${pick.name}`);
+    }
+    return null;
+  }
+  if (fl.state === 'warn') {
+    fl.timer -= dt;
+    if (fl.timer <= 0) {
+      fl.state = 'active';
+      fl.timer = FLARE.duration;
+      const sys = SYSTEMS.find((s) => s.id === fl.systemId);
+      noteLog(world, `☀ Flare burning — ${sys ? sys.name : fl.systemId}`);
+    }
+    return null;
+  }
+  // active
   fl.timer -= dt;
-  if (fl.state === 'idle' && fl.timer <= 0) {
-    const sys = SYSTEMS[Math.floor(rng() * SYSTEMS.length)];
-    fl.state = 'warn';
-    fl.systemId = sys.id;
-    fl.timer = FLARE.warnTime;
-    showBanner(world, `SOLAR FLARE — ${sys.name} in 3…2…1`, 3);
-    noteLog(world, `⚠ Flare warning — ${sys.name}`);
-  } else if (fl.state === 'warn' && fl.timer <= 0) {
-    fl.state = 'active';
-    fl.timer = FLARE.duration;
-    noteLog(world, `☀ Flare burning — ${fl.systemId}`);
-  } else if (fl.state === 'active' && fl.timer <= 0) {
+  if (fl.timer <= 0) {
     fl.state = 'idle';
     fl.systemId = null;
-    fl.timer = FLARE.every + rng() * 10 - 5;
+    fl.nextIn = FLARE.every;
+    return null;
   }
-  if (fl.state === 'active' && fl.systemId) return systemOf(fl.systemId);
-  return null;
+  return SYSTEMS.find((s) => s.id === fl.systemId) || null;
 }

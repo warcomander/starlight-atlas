@@ -1,13 +1,14 @@
-// STARLIGHT ATLAS — pirate drones.
-// One file, one job: move the four pirate drones, let them chase, ram and
-// shoot the ship, and let flares and asteroids kill them. The drone that
-// flies into a burning flare takes triple damage — luring one in is the
-// smartest way to clear the sky.
+// STARLIGHT ATLAS II — pirate drones.
+// One file, one job: move the six pirate drones, let them chase, ram and
+// shoot the ship, and let flares, asteroids and the ship's laser kill them.
+// A drone that flies into a burning flare takes triple damage — luring one
+// in is the smartest way to clear the sky.
 'use strict';
 
 import { SHIP, DRONE, FLARE } from './config.js';
 import { distBetween, bearingTo, noteLog } from './util.js';
 import { showBanner, hurtShip } from './missions.js';
+import { burst } from './particles.js';
 
 /** Advance every live drone by one step. `flareSys` is the burning system, if any. */
 export function stepDrones(world, dt, flareSys) {
@@ -25,6 +26,7 @@ export function stepDrones(world, dt, flareSys) {
       d.hull -= FLARE.droneDamage * dt;
       if (d.hull <= 0) {
         world.stats.dronesDestroyed += 1;
+        burst(world, d.x, d.y, 16, ['#ff5a4e', '#ffb450', '#ffffff'], 220, 0.8, 4);
         showBanner(world, 'PIRATE DRONE DOWN — the flare got it', 3);
         noteLog(world, '☠ Drone down — burned in the flare');
         continue;
@@ -89,6 +91,7 @@ export function stepDrones(world, dt, flareSys) {
         d.vy = ny * 100;
         if (d.hull <= 0) {
           world.stats.dronesDestroyed += 1;
+          burst(world, d.x, d.y, 16, ['#ff5a4e', '#ffb450', '#ffffff'], 220, 0.8, 4);
           showBanner(world, 'PIRATE DRONE DOWN — asteroid impact', 3);
           noteLog(world, '☠ Drone down — smashed on a rock');
         }

@@ -1,4 +1,4 @@
-// STARLIGHT ATLAS — Chart the Lost Sector.
+// STARLIGHT ATLAS II — Chart the Void Sector.
 // Entrypoint for the make.fun grader (program/v1): copy the game and its
 // screenshots into the output directory and write the dossier the judge reads.
 //

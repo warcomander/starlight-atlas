@@ -1,12 +1,15 @@
-// STARLIGHT ATLAS — canvas renderer.
+// STARLIGHT ATLAS II — canvas renderer.
 // One file, one job: own the frame — clear, paint the sector, paint the
 // HUD, then paint whichever full screen is active. The actual drawing lives
-// in the focused painters (space, hud, screens); this file only decides the
-// order and the camera. It reads the world and never changes it.
+// in the focused painters (bg, bodies, actors, hud, screens); this file
+// only decides the order and the camera. It reads the world and never
+// changes it.
 'use strict';
 
 import { WORLD_W, WORLD_H, VIEW_W, VIEW_H, CAMERA_ZOOM } from './config.js';
-import { paintSpace } from './space.js';
+import { paintBackdrop, paintAnomaly } from './bg.js';
+import { paintBodies } from './bodies.js';
+import { paintActors } from './actors.js';
 import { paintHud } from './hud.js';
 import { paintTitle, paintDockMenu, paintEndScreen } from './screens.js';
 
@@ -30,7 +33,7 @@ export function cameraFor(world) {
 
 /**
  * Draw everything. `ui` carries screen state from main.js:
- * { screen: 'title'|'play'|'win'|'lose', paused, mouseX, mouseY, shotLabel }
+ * { screen: 'title'|'play'|'win'|'lose', paused, mouseX, mouseY }
  */
 export function drawGame(ctx, world, ui) {
   const cam = cameraFor(world);
@@ -40,7 +43,10 @@ export function drawGame(ctx, world, ui) {
   ctx.save();
   ctx.translate(-cam.x * cam.zoom, -cam.y * cam.zoom);
   ctx.scale(cam.zoom, cam.zoom);
-  paintSpace(ctx, world, cam);
+  paintBackdrop(ctx, world, cam);
+  paintAnomaly(ctx, world);
+  paintBodies(ctx, world);
+  paintActors(ctx, world);
   ctx.restore();
 
   paintHud(ctx, world, ui);

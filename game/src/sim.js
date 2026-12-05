@@ -1,19 +1,24 @@
-// STARLIGHT ATLAS — world simulation.
+// STARLIGHT ATLAS II — world simulation.
 // One file, one job: own the world object and drive one fixed step of it.
 // The rules live in the focused modules around it (sector, flares, drones,
-// economy, missions, pilot); this file only assembles a fresh world and
-// runs the step in the right order: flare, docking, flight, collisions,
-// scanning, mining, drones, rescue, win check. DOM-free and fully
-// deterministic: same seed + same controls + fixed 1/60 s steps always
-// replay the same run, so the headless wintest proves the game is winnable.
+// weapons, economy, missions, pilot); this file only assembles a fresh
+// world and runs the step in the right order: flare, docking, flight,
+// collisions, scanning, mining, salvage, weapons, drones, rescue, win.
+// DOM-free and fully deterministic: same seed + same controls + fixed 1/60 s
+// steps always replay the same run, so the headless wintest proves the game
+// is winnable. Two RNG streams: `rng` for gameplay (drones, flares) and
+// `fxRng` for particles, so visual effects can never disturb a replay.
 'use strict';
 
 import {
   WORLD_W, WORLD_H, SHIP, SCAN, ECONOMY, FLARE, SYSTEMS,
 } from './config.js';
+import { makeRng } from './rng.js';
 import { buildSector, nearestStation, scanRange, scanSeconds, sectorComplete } from './sector.js';
 import { advanceFlare } from './flares.js';
 import { stepDrones } from './drones.js';
+import { fireBolt, stepBolts } from './weapons.js';
+import { stepParticles, burst } from './particles.js';
 import { sellOre, refuelShip, buyUpgrade, leaveDock } from './economy.js';
 import {
   showBanner, hurtShip, endRun, completeRun,
@@ -33,6 +38,7 @@ export function createWorld(seed) {
   return {
     seed,
     rng: sector.rng,
+    fxRng: makeRng((seed ^ 0x9e3779b9) >>> 0),
     time: 0,
     phase: 'play', // play | win | lose
     loseReason: '',
@@ -44,18 +50,24 @@ export function createWorld(seed) {
       upgrades: new Set(),
       scanTarget: null, scanProgress: 0,
       mineTarget: null, mineProgress: 0,
+      salvageTarget: null, salvageProgress: 0,
       docked: null, // station id while docked
       hitCooldown: 0, driftTimer: 0, drifting: false, rescued: 0,
+      fireCooldown: 0,
     },
     planets: sector.planets,
     stations: sector.stations,
     artifacts: sector.artifacts,
     asteroids: sector.asteroids,
+    derelicts: sector.derelicts,
     drones: sector.drones,
     meridian: sector.meridian,
+    anomaly: sector.anomaly,
+    bolts: [],
+    particles: [],
     flare: { state: 'idle', systemId: null, timer: FLARE.every, nextIn: FLARE.every },
-    banner: { text: 'Chart the Lost Sector — scan Verdant', until: 6 },
-    stats: { planetsScanned: 0, systemsMapped: 0, creditsEarned: 0, dronesDestroyed: 0, asteroidsMined: 0 },
+    banner: { text: 'Chart the Void Sector — scan Verdant', until: 6 },
+    stats: { planetsScanned: 0, systemsMapped: 0, creditsEarned: 0, dronesDestroyed: 0, asteroidsMined: 0, salvaged: 0 },
     log: [],
   };
 }
@@ -67,6 +79,7 @@ export function stepWorld(world, ctrl, dt = DT) {
   if (world.phase !== 'play') return;
   const ship = world.ship;
   world.time += dt;
+  if (ship.fireCooldown > 0) ship.fireCooldown -= dt;
 
   // --- the flare clock ------------------------------------------------------
   const flareSys = advanceFlare(world, dt);
@@ -80,6 +93,7 @@ export function stepWorld(world, ctrl, dt = DT) {
       ship.hull = SHIP.hullMax; // docking repairs the hull, free
       ship.scanTarget = null;
       ship.mineTarget = null;
+      ship.salvageTarget = null;
       showBanner(world, `DOCKED — ${station.name}`, 3);
       noteLog(world, `⚓ Docked — ${station.name}`);
     }
@@ -91,16 +105,21 @@ export function stepWorld(world, ctrl, dt = DT) {
   if (ship.docked) {
     ship.scanProgress = 0;
     ship.mineProgress = 0;
+    ship.salvageProgress = 0;
     stepDrones(world, dt, flareSys);
+    stepParticles(world, dt);
     return;
   }
 
   // --- steering + thrust ------------------------------------------------------
+  // Engine Mk.II: +35% thrust, +40 top speed.
+  const thrustAccel = ship.upgrades.has('engine') ? SHIP.thrustAccel * 1.35 : SHIP.thrustAccel;
+  const maxSpeed = ship.upgrades.has('engine') ? SHIP.maxSpeed + 40 : SHIP.maxSpeed;
   ship.angle += (ctrl.turn || 0) * SHIP.turnRate * dt;
   const outOfFuel = ship.fuel <= 0;
   let accel = 0;
   if (ctrl.thrust && !outOfFuel) {
-    accel = ctrl.boost ? SHIP.boostAccel : SHIP.thrustAccel;
+    accel = ctrl.boost ? SHIP.boostAccel : thrustAccel;
     ship.fuel -= (ctrl.boost ? SHIP.boostFuel : SHIP.thrustFuel) * dt;
     if (ship.fuel < 0) ship.fuel = 0;
   }
@@ -111,9 +130,9 @@ export function stepWorld(world, ctrl, dt = DT) {
   ship.vx *= damp;
   ship.vy *= damp;
   const speed = Math.hypot(ship.vx, ship.vy);
-  if (speed > SHIP.maxSpeed) {
-    ship.vx = (ship.vx / speed) * SHIP.maxSpeed;
-    ship.vy = (ship.vy / speed) * SHIP.maxSpeed;
+  if (speed > maxSpeed) {
+    ship.vx = (ship.vx / speed) * maxSpeed;
+    ship.vy = (ship.vy / speed) * maxSpeed;
   }
   ship.x += ship.vx * dt;
   ship.y += ship.vy * dt;
@@ -148,10 +167,15 @@ export function stepWorld(world, ctrl, dt = DT) {
       ship.y = a.y + ny * (min + 2);
       ship.vx = nx * 120;
       ship.vy = ny * 120;
-      showBanner(world, 'ASTEROID IMPACT — hull -10', 3);
+      showBanner(world, `ASTEROID IMPACT — hull -${SHIP.asteroidDamage}`, 3);
       if (world.phase !== 'play') return;
     }
   }
+
+  // --- laser fire ------------------------------------------------------------------
+  if (ctrl.fire) fireBolt(world);
+  stepBolts(world, dt);
+  if (world.phase !== 'play') return;
 
   // --- scanning ------------------------------------------------------------------------
   runScan(world, ctrl, dt);
@@ -159,9 +183,15 @@ export function stepWorld(world, ctrl, dt = DT) {
   // --- mining -----------------------------------------------------------------------------
   runMine(world, ctrl, dt);
 
+  // --- salvage -----------------------------------------------------------------------------
+  runSalvage(world, ctrl, dt);
+
   // --- drones --------------------------------------------------------------------------------
   stepDrones(world, dt, flareSys);
   if (world.phase !== 'play') return;
+
+  // --- particles (visual only) -------------------------------------------------------------
+  stepParticles(world, dt);
 
   // --- stranded / rescue ---------------------------------------------------------------------
   runRescue(world, outOfFuel, dt);
@@ -258,12 +288,49 @@ function runMine(world, ctrl, dt) {
       const got = Math.min(mineTarget.ore, room);
       ship.ore += got;
       world.stats.asteroidsMined += 1;
+      burst(world, mineTarget.x, mineTarget.y, 10, ['#ffd75e', '#ff9a3c', '#ffffff'], 180, 0.7, 3.5);
       showBanner(world, `ORE MINED +${got}`, 3);
       noteLog(world, `✦ Mined +${got} ore`);
     }
   } else {
     ship.mineTarget = null;
     ship.mineProgress = 0;
+  }
+}
+
+/** Hold the mine key near a derelict to strip it for credits. */
+function runSalvage(world, ctrl, dt) {
+  const ship = world.ship;
+  let target = null;
+  if (ctrl.interactHeld && !ship.mineTarget) {
+    for (const w of world.derelicts) {
+      if (!w.salvaged && distBetween(ship.x, ship.y, w.x, w.y) < ECONOMY.mineRadius) {
+        target = w; break;
+      }
+    }
+  }
+  if (target) {
+    if (ship.salvageTarget !== target) {
+      ship.salvageTarget = target;
+      ship.salvageProgress = 0;
+    }
+    ship.salvageProgress += dt / ECONOMY.salvageTime;
+    if (ship.salvageProgress >= 1) {
+      ship.salvageProgress = 0;
+      ship.salvageTarget = null;
+      target.salvaged = true;
+      const got = ECONOMY.salvageMin
+        + Math.floor(world.rng() * (ECONOMY.salvageMax - ECONOMY.salvageMin + 1));
+      ship.credits += got;
+      world.stats.creditsEarned += got;
+      world.stats.salvaged += 1;
+      burst(world, target.x, target.y, 12, ['#7df3ff', '#ffd75e', '#ffffff'], 200, 0.8, 4);
+      showBanner(world, `SALVAGED ${target.name} +${got} cr`, 3);
+      noteLog(world, `⚙ Salvaged ${target.name} +${got} cr`);
+    }
+  } else {
+    ship.salvageTarget = null;
+    ship.salvageProgress = 0;
   }
 }
 
